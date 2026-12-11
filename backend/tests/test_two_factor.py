@@ -428,3 +428,25 @@ def test_enforcement_hook_survives_a_tokenless_options_preflight(client):
 
     resp = client.options("/api/auth/login")
     assert resp.status_code == 200
+
+
+def test_login_and_resend_report_whether_the_email_went_out(client, register_user, monkeypatch):
+    # Without this flag the sign-in page claims "a code is on its way" even
+    # when the provider rejected the send (e.g. a revoked SendGrid key).
+    from app.auth import routes as auth_routes
+
+    headers, _user_id = register_user(email="alex@example.com", password="password123")
+    _setup_and_enable_email(client, headers)
+
+    for delivered in (False, True):
+        monkeypatch.setattr(auth_routes, "send_email", lambda *a, _d=delivered, **k: _d)
+
+        login = client.post("/api/auth/login", json={"email": "alex@example.com", "password": "password123"})
+        assert login.get_json()["emailSent"] is delivered
+
+        resend = client.post(
+            "/api/auth/2fa/resend-email-code",
+            json={"twoFactorToken": login.get_json()["twoFactorToken"]},
+        )
+        assert resend.status_code == 200
+        assert resend.get_json()["emailSent"] is delivered

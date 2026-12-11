@@ -20,6 +20,10 @@ export default function LoginPage() {
   const [devCode, setDevCode] = useState(null);
   const [resending, setResending] = useState(false);
   const [resendMessage, setResendMessage] = useState(null);
+  // False when the server tried to email a code and the provider refused it.
+  // Only an explicit false counts: an older server that doesn't send the flag
+  // is treated as "sent", same as before.
+  const [emailFailed, setEmailFailed] = useState(false);
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const waking = useSlowRequestNotice(submitting);
@@ -34,6 +38,7 @@ export default function LoginPage() {
         setTwoFactorToken(result.twoFactorToken);
         setTwoFactorMethod(result.twoFactorMethod);
         setDevCode(result.devCode || null);
+        setEmailFailed(result.emailSent === false && !result.devCode);
       } else {
         navigate('/');
       }
@@ -66,7 +71,12 @@ export default function LoginPage() {
       const data = await resendTwoFactorEmailCode(twoFactorToken);
       setTwoFactorToken(data.twoFactorToken);
       setDevCode(data.devCode || null);
-      setResendMessage('A new code is on its way to your email.');
+      if (data.emailSent === false && !data.devCode) {
+        setEmailFailed(true);
+      } else {
+        setEmailFailed(false);
+        setResendMessage('A new code is on its way to your email.');
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong.');
     } finally {
@@ -98,6 +108,12 @@ export default function LoginPage() {
             {devCode && (
               <div className="form-notice" role="status">
                 No email provider is configured yet, so here's the code directly (dev only): <strong>{devCode}</strong>
+              </div>
+            )}
+            {emailFailed && (
+              <div className="form-error" role="alert">
+                We couldn&apos;t send the code to your email right now. Try &ldquo;Resend code&rdquo; in a moment,
+                or use one of your recovery codes.
               </div>
             )}
             {resendMessage && (
@@ -149,6 +165,7 @@ export default function LoginPage() {
                   setTwoFactorMethod(null);
                   setDevCode(null);
                   setResendMessage(null);
+                  setEmailFailed(false);
                   setCode('');
                   setError(null);
                 }}

@@ -68,6 +68,10 @@ export default function SecurityPage() {
       const data = await api.post('/auth/2fa/email/setup');
       setEmailSetupToken(data.setupToken);
       setDevCode(data.devCode || null);
+      if (data.emailSent === false && !data.devCode) {
+        setError("We couldn't send the confirmation code to your email right now. Please try again in a moment.");
+        return;
+      }
       setSetupMethod('email');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong.');

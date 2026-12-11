@@ -119,3 +119,50 @@ def test_returns_false_without_raising_when_sendgrid_call_fails(app, monkeypatch
     sent = send_email("alex@example.com", "Subject", "<p>Body</p>")
 
     assert sent is False
+
+
+def _status_error(status):
+    request = httpx.Request("POST", "https://example.test")
+    response = httpx.Response(status, request=request)
+    return httpx.HTTPStatusError("boom", request=request, response=response)
+
+
+def test_falls_back_to_resend_when_sendgrid_rejects_the_key(app, monkeypatch):
+    app.config["SENDGRID_API_KEY"] = "bad-key"
+    app.config["SENDGRID_FROM"] = "clinic@example.com"
+    app.config["RESEND_API_KEY"] = "resend-key"
+
+    urls = []
+
+    class _Ok:
+        def raise_for_status(self):
+            pass
+
+    class _Unauthorized:
+        def raise_for_status(self):
+            raise _status_error(401)
+
+    def _fake_post(url, **kwargs):
+        urls.append(url)
+        return _Unauthorized() if "sendgrid" in url else _Ok()
+
+    monkeypatch.setattr(httpx, "post", _fake_post)
+
+    sent = send_email("alex@example.com", "Subject", "<p>Body</p>")
+
+    assert sent is True
+    assert urls == ["https://api.sendgrid.com/v3/mail/send", "https://api.resend.com/emails"]
+
+
+def test_returns_false_when_every_configured_provider_fails(app, monkeypatch):
+    app.config["SENDGRID_API_KEY"] = "bad-key"
+    app.config["SENDGRID_FROM"] = "clinic@example.com"
+    app.config["RESEND_API_KEY"] = "also-bad"
+
+    class _Unauthorized:
+        def raise_for_status(self):
+            raise _status_error(401)
+
+    monkeypatch.setattr(httpx, "post", lambda url, **kwargs: _Unauthorized())
+
+    assert send_email("alex@example.com", "Subject", "<p>Body</p>") is False
