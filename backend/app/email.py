@@ -26,46 +26,60 @@ def is_configured():
     return bool(current_app.config.get("SENDGRID_API_KEY") or current_app.config.get("RESEND_API_KEY"))
 
 
+def _send_via_sendgrid(to, subject, html_body):
+    response = httpx.post(
+        _SENDGRID_API_URL,
+        headers={"Authorization": f"Bearer {current_app.config['SENDGRID_API_KEY']}"},
+        json={
+            "personalizations": [{"to": [{"email": to}]}],
+            "from": {"email": current_app.config["SENDGRID_FROM"]},
+            "subject": subject,
+            "content": [{"type": "text/html", "value": html_body}],
+        },
+        timeout=10,
+    )
+    response.raise_for_status()
+
+
+def _send_via_resend(to, subject, html_body):
+    response = httpx.post(
+        _RESEND_API_URL,
+        headers={"Authorization": f"Bearer {current_app.config['RESEND_API_KEY']}"},
+        json={
+            "from": current_app.config["EMAIL_FROM_ADDRESS"],
+            "to": [to],
+            "subject": subject,
+            "html": html_body,
+        },
+        timeout=10,
+    )
+    response.raise_for_status()
+
+
 def send_email(to, subject, html_body):
     """Sends an email via SendGrid or Resend, or logs it if neither API key
     is configured. Never raises — a failed or unconfigured send should
     degrade to "the user doesn't get an email" rather than break whatever
     request triggered it (a booking, a password-reset request, etc).
-    Returns whether it was actually sent."""
-    sendgrid_key = current_app.config.get("SENDGRID_API_KEY")
-    resend_key = current_app.config.get("RESEND_API_KEY")
 
-    if not sendgrid_key and not resend_key:
+    Every configured provider is tried in turn (SendGrid first): if SendGrid
+    rejects the request (a revoked or mistyped key, say), Resend still gets
+    a chance, so one bad key doesn't silently stop all mail. Returns whether
+    any provider actually accepted the message."""
+    providers = []
+    if current_app.config.get("SENDGRID_API_KEY"):
+        providers.append(("SendGrid", _send_via_sendgrid))
+    if current_app.config.get("RESEND_API_KEY"):
+        providers.append(("Resend", _send_via_resend))
+
+    if not providers:
         current_app.logger.info("Email (no provider configured) to %s — %s:\n%s", to, subject, html_body)
         return False
 
-    try:
-        if sendgrid_key:
-            response = httpx.post(
-                _SENDGRID_API_URL,
-                headers={"Authorization": f"Bearer {sendgrid_key}"},
-                json={
-                    "personalizations": [{"to": [{"email": to}]}],
-                    "from": {"email": current_app.config["SENDGRID_FROM"]},
-                    "subject": subject,
-                    "content": [{"type": "text/html", "value": html_body}],
-                },
-                timeout=10,
-            )
-        else:
-            response = httpx.post(
-                _RESEND_API_URL,
-                headers={"Authorization": f"Bearer {resend_key}"},
-                json={
-                    "from": current_app.config["EMAIL_FROM_ADDRESS"],
-                    "to": [to],
-                    "subject": subject,
-                    "html": html_body,
-                },
-                timeout=10,
-            )
-        response.raise_for_status()
-        return True
-    except httpx.HTTPError:
-        current_app.logger.exception("Failed to send email to %s", to)
-        return False
+    for name, send in providers:
+        try:
+            send(to, subject, html_body)
+            return True
+        except httpx.HTTPError:
+            current_app.logger.exception("Failed to send email to %s via %s", to, name)
+    return False

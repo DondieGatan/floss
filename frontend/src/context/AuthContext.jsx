@@ -44,6 +44,7 @@ export function AuthProvider({ children }) {
         twoFactorToken: data.twoFactorToken,
         twoFactorMethod: data.twoFactorMethod,
         devCode: data.devCode,
+        emailSent: data.emailSent,
       };
     }
     setTokens(data);

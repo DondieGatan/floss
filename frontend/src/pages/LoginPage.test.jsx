@@ -127,6 +127,34 @@ describe('LoginPage', () => {
     expect(screen.getByRole('button', { name: /Resend code/ })).toBeInTheDocument();
   });
 
+  it('says so plainly when the email provider rejected the sign-in code', async () => {
+    api.post.mockResolvedValue({
+      requiresTwoFactor: true,
+      twoFactorToken: 'pending-token',
+      twoFactorMethod: 'email',
+      emailSent: false,
+    });
+
+    renderLogin();
+    fillAndSubmit();
+
+    expect(await screen.findByText(/couldn.t send the code to your email/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Resend code/ })).toBeInTheDocument();
+  });
+
+  it('does not claim a resent code is on its way when the send failed', async () => {
+    api.post
+      .mockResolvedValueOnce({ requiresTwoFactor: true, twoFactorToken: 'pending-token', twoFactorMethod: 'email', emailSent: true })
+      .mockResolvedValueOnce({ twoFactorToken: 'new-pending-token', emailSent: false });
+
+    renderLogin();
+    fillAndSubmit();
+    fireEvent.click(await screen.findByRole('button', { name: /Resend code/ }));
+
+    expect(await screen.findByText(/couldn.t send the code to your email/)).toBeInTheDocument();
+    expect(screen.queryByText(/new code is on its way/)).not.toBeInTheDocument();
+  });
+
   it('resending an email code replaces the pending token', async () => {
     api.post
       .mockResolvedValueOnce({ requiresTwoFactor: true, twoFactorToken: 'pending-token', twoFactorMethod: 'email' })

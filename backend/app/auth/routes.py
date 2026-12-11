@@ -204,7 +204,14 @@ def login():
         code = _generate_otp_code()
         sent = send_email(user.email, "Your Floss Clinic sign-in code", _otp_email_html(code))
         token = _make_two_factor_pending_token(user, email_code_hash=generate_password_hash(code))
-        response = {"requiresTwoFactor": True, "twoFactorMethod": "email", "twoFactorToken": token}
+        response = {
+            "requiresTwoFactor": True,
+            "twoFactorMethod": "email",
+            "twoFactorToken": token,
+            # Lets the sign-in page say so plainly when no email went out,
+            # instead of claiming a code is on its way.
+            "emailSent": sent,
+        }
         # Same convention as forgot_password below: only ever surface the
         # raw code when there's no real provider to have delivered it, and
         # only outside of production even then.
@@ -267,7 +274,10 @@ def two_factor_resend_email_code():
 
     code = _generate_otp_code()
     sent = send_email(user.email, "Your Floss Clinic sign-in code", _otp_email_html(code))
-    response = {"twoFactorToken": _make_two_factor_pending_token(user, email_code_hash=generate_password_hash(code))}
+    response = {
+        "twoFactorToken": _make_two_factor_pending_token(user, email_code_hash=generate_password_hash(code)),
+        "emailSent": sent,
+    }
     if not sent and (current_app.debug or current_app.testing):
         response["devCode"] = code
     return jsonify(response), 200
@@ -336,7 +346,7 @@ def email_otp_setup():
     sent = send_email(user.email, "Confirm your Floss Clinic sign-in email", _otp_email_html(code))
     setup_token = _email_otp_setup_serializer().dumps({"id": user.id, "code_hash": generate_password_hash(code)})
 
-    response = {"setupToken": setup_token, "email": user.email}
+    response = {"setupToken": setup_token, "email": user.email, "emailSent": sent}
     if not sent and (current_app.debug or current_app.testing):
         response["devCode"] = code
     return jsonify(response), 200
